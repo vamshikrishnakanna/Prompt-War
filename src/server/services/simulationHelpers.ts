@@ -21,6 +21,7 @@ export async function postBoardMessage(
     orderId,
     agent,
     kind: 'INFO' as const,
+    decisionSource: 'CODE' as const,
     summary,
     reason,
     createdAt: new Date().toISOString(),

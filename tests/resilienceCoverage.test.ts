@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { WeatherAgent } from '../src/server/agents/weatherAgent.js';
 import { createAppWithContainer } from '../src/server/app.js';
 import { loadEnv } from '../src/server/config/env.js';
+import { createSeedShelters } from '../src/server/data/bengaluruSeed.js';
+import { GeminiLlmProvider, type LlmProvider } from '../src/server/providers/llmProvider.js';
 import {
   OpenMeteoWeatherProvider,
   type WeatherProvider,
@@ -126,5 +128,87 @@ describe('Resilience, Caching, SSE Idle Pause & Breakdown Replanning', () => {
     const agent = new WeatherAgent(highWeather, repos.hazards);
     const assessment = await agent.assessConditions('sb-high');
     expect(assessment.activeHazards.some((h) => h.id === 'hz-weather-silkboard')).toBe(true);
+  });
+
+  it('logs Gemini failures safely without secrets or request text and surfaces decisionSource in feed', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const gemini = new GeminiLlmProvider('secret-api-key-12345', 'gemini-3.8-flash');
+    const aiField = (
+      gemini as unknown as { ai: { models: { generateContent: () => Promise<never> } } }
+    ).ai;
+    vi.spyOn(aiField.models, 'generateContent').mockRejectedValue(
+      new Error('secret-api-key-12345 failed'),
+    );
+
+    const extracted = await gemini.extractOrderIntent(
+      '<untrusted_relief_request>SENSITIVE_REQUEST_TEXT</untrusted_relief_request>',
+      createSeedShelters(),
+    );
+    expect(extracted).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(warnSpy.mock.calls[0]);
+    expect(logged).not.toContain('secret-api-key-12345');
+    expect(logged).not.toContain('SENSITIVE_REQUEST_TEXT');
+    warnSpy.mockRestore();
+
+    const { app } = createAppWithContainer(loadEnv());
+    const sess = await request(app).post('/api/auth/session').send({ role: 'dispatcher' });
+    const cookie = getCookies(sess);
+    await request(app)
+      .post('/api/orders')
+      .set('Cookie', cookie)
+      .send({ freeText: 'Urgent 100 water liters at Koramangala' });
+    const dashFallback = await request(app).get('/api/dashboard').set('Cookie', cookie);
+    const feedFallback = (
+      dashFallback.body as { feed: Array<{ decisionSource?: string; agent: string }> }
+    ).feed;
+    expect(
+      feedFallback.some((m) => m.agent === 'INTAKE' && m.decisionSource === 'RULE_FALLBACK'),
+    ).toBe(true);
+    expect(
+      feedFallback.some((m) => m.agent === 'COORDINATOR' && m.decisionSource === 'RULE_FALLBACK'),
+    ).toBe(true);
+
+    const mockGemini: LlmProvider = {
+      extractOrderIntent: () =>
+        Promise.resolve({
+          shelterId: 'sh-koramangala',
+          items: [{ item: 'water_liters', quantity: 50 }],
+          peopleAffected: 40,
+          urgency: 'HIGH',
+          summary: 'Gemini parsed order',
+        }),
+      proposeCoordinatorTool: (state) =>
+        Promise.resolve({
+          toolName: !state.weatherChecked
+            ? 'check_weather'
+            : !state.hasAllocations
+              ? 'reserve_inventory'
+              : !state.hasVehicle
+                ? 'assign_vehicle'
+                : !state.hasSafeRoute
+                  ? 'compute_safe_route'
+                  : 'dispatch_vehicle',
+          args: { orderId: state.orderId, reason: 'Gemini validated step' },
+          reason: 'Gemini validated step',
+        }),
+    };
+    const { app: geminiApp } = createAppWithContainer(loadEnv(), { llmProvider: mockGemini });
+    const sess2 = await request(geminiApp).post('/api/auth/session').send({ role: 'dispatcher' });
+    const cookie2 = getCookies(sess2);
+    await request(geminiApp)
+      .post('/api/orders')
+      .set('Cookie', cookie2)
+      .send({ freeText: 'Need 50 water liters at Koramangala' });
+    const dashGemini = await request(geminiApp).get('/api/dashboard').set('Cookie', cookie2);
+    const feedGemini = (
+      dashGemini.body as { feed: Array<{ decisionSource?: string; agent: string }> }
+    ).feed;
+    expect(feedGemini.some((m) => m.agent === 'INTAKE' && m.decisionSource === 'GEMINI')).toBe(
+      true,
+    );
+    expect(feedGemini.some((m) => m.agent === 'COORDINATOR' && m.decisionSource === 'GEMINI')).toBe(
+      true,
+    );
   });
 });

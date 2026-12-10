@@ -1,8 +1,8 @@
-import crypto from 'node:crypto';
-import type { AgentName, IncidentMessage, ReliefOrder } from '../../shared/domain.js';
+import type { DecisionSource, IncidentMessage, ReliefOrder } from '../../shared/domain.js';
 import type { LlmProvider } from '../providers/llmProvider.js';
 import type { SandboxRepositories } from '../repositories/interfaces.js';
 import { assertValidTransition } from '../services/stateMachine.js';
+import { postCoordinatorMessage, saveAndEmitOrder } from './coordinatorBoard.js';
 import type { FleetAgent } from './fleetAgent.js';
 import type { InventoryAgent } from './inventoryAgent.js';
 import type { RoutingAgent } from './routingAgent.js';
@@ -26,7 +26,7 @@ export class CoordinatorStepExecutor {
     const inv = await this.deps.inventory.reserveForOrder(sandboxId, order.items);
     if (!inv.ok) return this.escalate(sandboxId, order, inv.reason);
     if (order.status === 'REQUESTED') assertValidTransition(order.status, 'RESERVED');
-    const next = await this.updateOrder(sandboxId, {
+    const next = await saveAndEmitOrder(this.deps.repos, this.deps.emitUpdate, sandboxId, {
       ...order,
       status: order.status === 'REROUTING' ? 'REROUTING' : 'RESERVED',
       allocations: inv.allocations,
@@ -53,7 +53,7 @@ export class CoordinatorStepExecutor {
       return this.escalate(sandboxId, { ...order, allocations: [] }, res.reason);
     }
     if (order.status !== 'REROUTING') assertValidTransition(order.status, 'ASSIGNED');
-    const next = await this.updateOrder(sandboxId, {
+    const next = await saveAndEmitOrder(this.deps.repos, this.deps.emitUpdate, sandboxId, {
       ...order,
       status: order.status === 'REROUTING' ? 'REROUTING' : 'ASSIGNED',
       assignedVehicleId: res.vehicle.id,
@@ -96,7 +96,7 @@ export class CoordinatorStepExecutor {
       );
     }
     if (order.status === 'REROUTING') assertValidTransition(order.status, 'ASSIGNED');
-    const next = await this.updateOrder(sandboxId, {
+    const next = await saveAndEmitOrder(this.deps.repos, this.deps.emitUpdate, sandboxId, {
       ...order,
       status: order.status === 'REROUTING' ? 'ASSIGNED' : order.status,
       activeRoute: routed.selectedRoute,
@@ -117,11 +117,12 @@ export class CoordinatorStepExecutor {
     sandboxId: string,
     order: ReliefOrder,
     reason: string,
+    source: DecisionSource = 'RULE_FALLBACK',
   ): Promise<ReliefOrder> {
     assertValidTransition(order.status, 'EN_ROUTE');
     if (order.assignedVehicleId)
       await this.deps.fleet.markVehicleEnRoute(sandboxId, order.assignedVehicleId);
-    const next = await this.updateOrder(sandboxId, {
+    const next = await saveAndEmitOrder(this.deps.repos, this.deps.emitUpdate, sandboxId, {
       ...order,
       status: 'EN_ROUTE',
       statusReason: `Dispatched EN_ROUTE: ${reason}`,
@@ -133,48 +134,61 @@ export class CoordinatorStepExecutor {
       'DECISION',
       'Order dispatched',
       next.statusReason,
+      source,
     );
     return next;
   }
 
-  async escalate(sandboxId: string, order: ReliefOrder, reason: string): Promise<ReliefOrder> {
+  async escalate(
+    sandboxId: string,
+    order: ReliefOrder,
+    reason: string,
+    source: DecisionSource = 'CODE',
+  ): Promise<ReliefOrder> {
     if (order.status !== 'ESCALATED') assertValidTransition(order.status, 'ESCALATED');
-    const next = await this.updateOrder(sandboxId, {
+    const next = await saveAndEmitOrder(this.deps.repos, this.deps.emitUpdate, sandboxId, {
       ...order,
       status: 'ESCALATED',
       activeRoute: null,
       statusReason: reason,
     });
-    await this.post(sandboxId, order.id, 'COORDINATOR', 'ESCALATION', 'Order escalated', reason);
+    await postCoordinatorMessage(
+      this.deps.repos,
+      this.deps.emitUpdate,
+      sandboxId,
+      order.id,
+      'COORDINATOR',
+      'ESCALATION',
+      'Order escalated',
+      reason,
+      source,
+    );
     return next;
   }
 
-  async updateOrder(sandboxId: string, order: ReliefOrder): Promise<ReliefOrder> {
-    const stamped = { ...order, updatedAt: new Date().toISOString() };
-    await this.deps.repos.orders.saveOrder(sandboxId, stamped);
-    this.deps.emitUpdate(sandboxId);
-    return stamped;
+  updateOrder(sandboxId: string, order: ReliefOrder): Promise<ReliefOrder> {
+    return saveAndEmitOrder(this.deps.repos, this.deps.emitUpdate, sandboxId, order);
   }
 
-  async post(
+  post(
     sandboxId: string,
     orderId: string | null,
-    agent: AgentName,
+    agent: 'WEATHER' | 'INVENTORY' | 'FLEET' | 'ROUTING' | 'COORDINATOR',
     kind: IncidentMessage['kind'],
     summary: string,
     reason: string,
+    source: DecisionSource = 'CODE',
   ): Promise<void> {
-    const msg: IncidentMessage = {
-      id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+    return postCoordinatorMessage(
+      this.deps.repos,
+      this.deps.emitUpdate,
       sandboxId,
       orderId,
       agent,
       kind,
       summary,
       reason,
-      createdAt: new Date().toISOString(),
-    };
-    await this.deps.repos.board.appendMessage(sandboxId, msg);
-    this.deps.emitUpdate(sandboxId, msg);
+      source,
+    );
   }
 }

@@ -108,8 +108,31 @@ const MOCK_DASHBOARD: DashboardState = {
       orderId: null,
       agent: 'SYSTEM',
       kind: 'INFO',
+      decisionSource: 'CODE',
       summary: 'Sandbox ready',
       reason: 'Seeded Bengaluru relief assets.',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'msg-2',
+      sandboxId: 'sb-a11y',
+      orderId: 'ord-1',
+      agent: 'COORDINATOR',
+      kind: 'DECISION',
+      decisionSource: 'GEMINI',
+      summary: 'Order dispatched',
+      reason: 'Gemini validated dispatch.',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'msg-3',
+      sandboxId: 'sb-a11y',
+      orderId: 'ord-2',
+      agent: 'INTAKE',
+      kind: 'DECISION',
+      decisionSource: 'RULE_FALLBACK',
+      summary: 'Parsed order',
+      reason: 'Rule-based parser fallback.',
       createdAt: new Date().toISOString(),
     },
   ],
@@ -156,6 +179,8 @@ describe('Dashboard Accessibility (WCAG 2.2 AA / axe-core)', () => {
     const fleetTab = screen.getByRole('tab', { name: /Fleet/i });
     fireEvent.click(fleetTab);
     expect(screen.getByText('Garuda-01')).toBeInTheDocument();
+    expect(screen.getByText('Gemini')).toBeInTheDocument();
+    expect(screen.getByText('Rule fallback')).toBeInTheDocument();
 
     vi.unstubAllGlobals();
   });

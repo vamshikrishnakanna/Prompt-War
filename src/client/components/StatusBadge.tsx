@@ -1,5 +1,6 @@
 interface BadgeMeta {
   icon: string;
+  label?: string;
   tone: 'neutral' | 'info' | 'warn' | 'danger' | 'ok';
 }
 
@@ -20,6 +21,9 @@ const BADGE_MAP: Record<string, BadgeMeta> = {
   SEVERE: { icon: '▲', tone: 'danger' },
   WARNING: { icon: '⚠', tone: 'warn' },
   WATCH: { icon: '◉', tone: 'info' },
+  GEMINI: { icon: '✦', label: 'Gemini', tone: 'info' },
+  RULE_FALLBACK: { icon: '⚙', label: 'Rule fallback', tone: 'warn' },
+  CODE: { icon: '■', label: 'Deterministic', tone: 'neutral' },
 };
 
 export function StatusBadge({ value }: { value: string }) {
@@ -27,7 +31,7 @@ export function StatusBadge({ value }: { value: string }) {
   return (
     <span className={`badge badge-${meta.tone}`}>
       <span aria-hidden="true">{meta.icon}</span>
-      <span>{value}</span>
+      <span>{meta.label ?? value}</span>
     </span>
   );
 }

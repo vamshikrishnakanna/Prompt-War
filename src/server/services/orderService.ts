@@ -120,8 +120,9 @@ export class OrderService {
       orderId: order.id,
       agent: 'INTAKE',
       kind: 'DECISION',
+      decisionSource: parsed.usedGemini ? 'GEMINI' : 'RULE_FALLBACK',
       summary: `Parsed order ${order.id} (${order.urgency})`,
-      reason: `${parsed.intent.summary} [${parsed.usedGemini ? 'Gemini' : 'Deterministic parser'}]`,
+      reason: `${parsed.intent.summary} [${parsed.usedGemini ? 'Gemini' : 'Rule-based fallback'}]`,
       createdAt: now,
     });
     this.deps.emitUpdate(sandboxId);

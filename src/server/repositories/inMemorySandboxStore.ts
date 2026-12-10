@@ -50,6 +50,7 @@ function buildInitialState(sandboxId: string): SandboxState {
         orderId: null,
         agent: 'SYSTEM',
         kind: 'INFO',
+        decisionSource: 'CODE',
         summary: 'Bengaluru flood relief sandbox initialized',
         reason: 'Seeded 4 warehouses, 5 shelters, 5 vehicles, and 15-node road network.',
         createdAt: new Date().toISOString(),

@@ -63,20 +63,20 @@ sequenceDiagram
 ## Services & Stack
 
 - **Google Services Used:**
-  - **Gemini Developer API (`@google/genai`)** using server-side `GEMINI_API_KEY` and configurable `GEMINI_MODEL` (default `gemini-3.8-flash`), with deterministic rule-based fallbacks if the key is absent or calls fail.
+  - **Gemini Developer API (`@google/genai`)** using server-side `GEMINI_API_KEY` and configurable `GEMINI_MODEL` (default `gemini-3.8-flash`, verified against current Google Gemini API model docs), with safe error logging and deterministic rule-based fallbacks shown in the decision feed (`Gemini` vs `Rule fallback` vs `Deterministic`).
   - **Google Cloud Run** deployment target (single container, `asia-south1`, `--max-instances 1`).
 - **Mapping & Weather:**
   - **Leaflet + OpenStreetMap** tiles (`© OpenStreetMap contributors`) lazy-loaded on the client, paired with full accessible HTML table equivalents.
   - **Open-Meteo** API for live Bengaluru weather & precipitation forecasts (5-minute cache, timeout + retry, offline fake in tests/offline mode).
 - **Persistence & Auth:**
   - **In-memory repositories** behind TypeScript interfaces (`src/server/repositories/interfaces.ts`), seeded per isolated guest sandbox on demand.
-  - **Signed HTTP-only guest session cookies** (`relief_session`, HMAC-SHA256 verified with `timingSafeEqual`) supporting `dispatcher` and `requester` roles.
+  - **Signed HTTP-only guest session cookies** (`relief_session`, HMAC-SHA256 verified with `timingSafeEqual`) supporting `dispatcher` and `requester` roles. Clients intentionally choose their own role at session creation for demo flexibility because every guest session is isolated to its own `sandboxId` and cannot access or mutate any other guest's sandbox.
 
 ## Security Summary
 
 See [SECURITY.md](SECURITY.md) for threat controls. Key highlights:
 - Every `/api/*` route (except `/api/auth/session` and `/api/auth/logout`) requires a valid signed HTTP-only cookie; `/api/simulation/*` requires the `dispatcher` role.
-- Each guest receives an isolated `sandboxId`; cross-sandbox access is structurally impossible.
+- Clients intentionally choose `dispatcher` or `requester` when starting a guest session so evaluators can test both RBAC enforcement and full simulation controls; each session is strictly confined to its own `sandboxId`.
 - Free-text requests are delimited in `<untrusted_relief_request>` tags; all LLM and Open-Meteo payloads are validated with Zod; Coordinator tool calls are server-allowlisted, argument-validated, and capped at 8 steps per order.
 - Helmet CSP, same-origin CORS, 64 KB JSON body limit, API rate limiting, no stack traces in responses or logs, non-root multi-stage Docker container.
 

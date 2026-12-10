@@ -1,9 +1,15 @@
-import type { IncidentMessage } from '../../shared/domain.js';
+import type { DecisionSource, IncidentMessage } from '../../shared/domain.js';
 import { StatusBadge } from './StatusBadge.js';
 
 interface Props {
   messages: IncidentMessage[];
   sseConnected: boolean;
+}
+
+function sourceLabel(source: DecisionSource | undefined): string {
+  if (source === 'GEMINI') return 'Gemini';
+  if (source === 'RULE_FALLBACK') return 'Rule-based fallback';
+  return 'Deterministic';
 }
 
 export function DecisionFeed({ messages, sseConnected }: Props) {
@@ -17,7 +23,9 @@ export function DecisionFeed({ messages, sseConnected }: Props) {
       </div>
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {latest ? `${latest.agent}: ${latest.summary}. ${latest.reason}` : ''}
+        {latest
+          ? `${latest.agent} (${sourceLabel(latest.decisionSource)}): ${latest.summary}. ${latest.reason}`
+          : ''}
       </div>
 
       <ul className="feed-list">
@@ -30,6 +38,7 @@ export function DecisionFeed({ messages, sseConnected }: Props) {
                 }
               />
               <strong>{m.agent}</strong>
+              <StatusBadge value={m.decisionSource ?? 'CODE'} />
               {m.orderId ? <code>{m.orderId}</code> : null}
               <time dateTime={m.createdAt}>
                 {new Date(m.createdAt).toLocaleTimeString([], {

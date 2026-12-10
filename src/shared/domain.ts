@@ -157,12 +157,16 @@ export const AgentNameSchema = z.enum([
 ]);
 export type AgentName = z.infer<typeof AgentNameSchema>;
 
+export const DecisionSourceSchema = z.enum(['GEMINI', 'RULE_FALLBACK', 'CODE']);
+export type DecisionSource = z.infer<typeof DecisionSourceSchema>;
+
 export const IncidentMessageSchema = z.object({
   id: z.string(),
   sandboxId: z.string(),
   orderId: z.string().nullable(),
   agent: AgentNameSchema,
   kind: z.enum(['INFO', 'DECISION', 'WARNING', 'ESCALATION']),
+  decisionSource: DecisionSourceSchema.optional(),
   summary: z.string(),
   reason: z.string(),
   createdAt: z.string(),

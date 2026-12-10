@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ReliefOrder, Urgency } from '../../shared/domain.js';
+import type { DecisionSource, ReliefOrder, Urgency } from '../../shared/domain.js';
 import type { CoordinatorPromptState } from '../providers/llmProvider.js';
 import { assertValidTransition } from '../services/stateMachine.js';
 import { CoordinatorStepExecutor, type CoordinatorDeps } from './coordinatorHandlers.js';
@@ -40,10 +40,13 @@ export class CoordinatorAgent {
         stepCount: step,
       };
       const proposed = await this.deps.llm.proposeCoordinatorTool(state);
-      const toolName = this.pickValidatedTool(state, proposed?.toolName, proposed?.args, order.id);
-      const reason = proposed?.reason ?? 'Deterministic coordinator step.';
+      const picked = this.pickValidatedTool(state, proposed?.toolName, proposed?.args, order.id);
+      const reason =
+        picked.source === 'GEMINI' && proposed?.reason
+          ? proposed.reason
+          : 'Rule-based coordinator fallback.';
 
-      if (toolName === 'check_weather') {
+      if (picked.toolName === 'check_weather') {
         const assessment = await this.deps.weather.assessConditions(sandboxId);
         weatherChecked = true;
         await this.steps.post(
@@ -53,9 +56,17 @@ export class CoordinatorAgent {
           'INFO',
           'Weather check',
           assessment.summary,
+          'CODE',
         );
       } else {
-        order = await this.runOrderTool(sandboxId, order, toolName, reason, shelterNodeId);
+        order = await this.runOrderTool(
+          sandboxId,
+          order,
+          picked.toolName,
+          reason,
+          shelterNodeId,
+          picked.source,
+        );
       }
     }
     if (!['EN_ROUTE', 'DELIVERED', 'ESCALATED'].includes(order.status)) {
@@ -81,6 +92,7 @@ export class CoordinatorAgent {
       'DECISION',
       `Prioritized ${loaded.length} competing orders`,
       `Order by urgency: ${loaded.map((o) => `${o.id} (${o.urgency})`).join(' -> ')}`,
+      'CODE',
     );
     const results: ReliefOrder[] = [];
     for (const ord of loaded) results.push(await this.coordinateOrder(sandboxId, ord.id));
@@ -109,6 +121,7 @@ export class CoordinatorAgent {
         'WARNING',
         'Replanning triggered',
         triggerReason,
+        'CODE',
       );
     }
     if (order.assignedVehicleId) {
@@ -130,13 +143,15 @@ export class CoordinatorAgent {
     toolName: string,
     reason: string,
     shelterNodeId: string,
+    source: DecisionSource,
   ): Promise<ReliefOrder> {
     if (toolName === 'reserve_inventory') return this.steps.handleReserve(sandboxId, order);
     if (toolName === 'assign_vehicle') return this.steps.handleAssignVehicle(sandboxId, order);
     if (toolName === 'compute_safe_route')
       return this.steps.handleComputeRoute(sandboxId, order, shelterNodeId);
-    if (toolName === 'dispatch_vehicle') return this.steps.handleDispatch(sandboxId, order, reason);
-    return this.steps.escalate(sandboxId, order, reason);
+    if (toolName === 'dispatch_vehicle')
+      return this.steps.handleDispatch(sandboxId, order, reason, source);
+    return this.steps.escalate(sandboxId, order, reason, source);
   }
 
   private pickValidatedTool(
@@ -144,7 +159,7 @@ export class CoordinatorAgent {
     proposedTool: string | undefined,
     rawArgs: Record<string, unknown> | undefined,
     expectedOrderId: string,
-  ): string {
+  ): { toolName: string; source: DecisionSource } {
     const parsed = OrderToolArgsSchema.safeParse(rawArgs ?? {});
     const validArgs =
       parsed.success && (!parsed.data.orderId || parsed.data.orderId === expectedOrderId);
@@ -157,7 +172,10 @@ export class CoordinatorAgent {
           : !state.hasSafeRoute
             ? 'compute_safe_route'
             : 'dispatch_vehicle';
-    return validArgs && proposedTool === expected ? proposedTool : expected;
+    if (validArgs && proposedTool === expected) {
+      return { toolName: proposedTool, source: 'GEMINI' };
+    }
+    return { toolName: expected, source: 'RULE_FALLBACK' };
   }
 
   private async mustGetOrder(sandboxId: string, orderId: string): Promise<ReliefOrder> {

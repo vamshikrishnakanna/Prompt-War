@@ -1,0 +1,49 @@
+import type { IncidentMessage } from '../../shared/domain.js';
+import { StatusBadge } from './StatusBadge.js';
+
+interface Props {
+  messages: IncidentMessage[];
+  sseConnected: boolean;
+}
+
+export function DecisionFeed({ messages, sseConnected }: Props) {
+  const latest = messages[0];
+
+  return (
+    <section className="card" aria-labelledby="feed-heading">
+      <div className="panel-header">
+        <h2 id="feed-heading">Live Agent Decision Feed</h2>
+        <span className="sse-status">{sseConnected ? '● SSE Live' : '○ Connecting…'}</span>
+      </div>
+
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {latest ? `${latest.agent}: ${latest.summary}. ${latest.reason}` : ''}
+      </div>
+
+      <ul className="feed-list">
+        {messages.map((m) => (
+          <li key={m.id} className="feed-item">
+            <div className="feed-meta">
+              <StatusBadge
+                value={
+                  m.kind === 'ESCALATION' ? 'ESCALATED' : m.kind === 'WARNING' ? 'WARNING' : 'WATCH'
+                }
+              />
+              <strong>{m.agent}</strong>
+              {m.orderId ? <code>{m.orderId}</code> : null}
+              <time dateTime={m.createdAt}>
+                {new Date(m.createdAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })}
+              </time>
+            </div>
+            <p className="feed-summary">{m.summary}</p>
+            <p className="feed-reason">{m.reason}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

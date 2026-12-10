@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
-import { loadEnv } from './config/env.js';
+import { loadDotEnvIfExists, loadEnv } from './config/env.js';
 
+loadDotEnvIfExists();
 const env = loadEnv();
 const app = createApp(env);
 

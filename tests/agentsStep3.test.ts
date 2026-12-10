@@ -32,6 +32,23 @@ describe('RoutingAgent & hazard avoidance', () => {
     expect(rerouted.ok).toBe(true);
     expect(rerouted.selectedRoute?.safe).toBe(true);
     expect(rerouted.selectedRoute?.nodeIds).not.toContain('n-koramangala');
+
+    await repos.hazards.upsertHazard('sb-r1', {
+      id: 'hz-flash',
+      name: 'Bellandur-Koramangala Flash Flood',
+      center: { lat: 12.931, lng: 77.65 },
+      radiusKm: 2.0,
+      severity: 'SEVERE',
+      source: 'SIMULATION',
+      active: true,
+      createdAt: new Date().toISOString(),
+    });
+    routing.invalidateCache();
+
+    const northDetour = await routing.findSafeRoute('sb-r1', 'n-peenya', 'n-bellandur');
+    expect(northDetour.ok).toBe(true);
+    expect(northDetour.selectedRoute?.safe).toBe(true);
+    expect(northDetour.selectedRoute?.edgeIds).toContain('e-mar-bel');
   });
 
   it('escalates when all routes are blocked or flooded (never dispatches unsafe)', async () => {

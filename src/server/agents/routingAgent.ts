@@ -1,7 +1,12 @@
-import type { RoadEdge, RoadNode, RoutePath } from '../../shared/domain.js';
+import type { HazardZone, RoadEdge, RoadNode, RoutePath } from '../../shared/domain.js';
 import type { HazardRepository } from '../repositories/interfaces.js';
 import { TtlCache } from '../services/ttlCache.js';
-import { dijkstraPath, evaluatePathSafety, type RawPath } from './graphSolver.js';
+import {
+  dijkstraPath,
+  edgeIntersectsHazards,
+  evaluatePathSafety,
+  type RawPath,
+} from './graphSolver.js';
 
 export { evaluatePathSafety };
 
@@ -12,19 +17,24 @@ export interface RoutingResult {
   reason: string;
 }
 
-function collectCandidatePaths(
+function addAlternativePaths(
   nodeMap: Map<string, RoadNode>,
   edges: RoadEdge[],
   originId: string,
   destId: string,
-): RawPath[] {
-  const primary = dijkstraPath(nodeMap, edges, originId, destId, new Set());
-  if (!primary) return [];
-  const results: RawPath[] = [primary];
-  const seen = new Set<string>([primary.edgeIds.join(',')]);
-
-  for (const edgeId of primary.edgeIds) {
-    if (results.length >= 4) break;
+  results: RawPath[],
+  seen: Set<string>,
+  maxTotal: number,
+): void {
+  const base = dijkstraPath(nodeMap, edges, originId, destId, new Set());
+  if (!base) return;
+  const baseSig = base.edgeIds.join(',');
+  if (!seen.has(baseSig)) {
+    seen.add(baseSig);
+    results.push(base);
+  }
+  for (const edgeId of base.edgeIds) {
+    if (results.length >= maxTotal) break;
     const alt = dijkstraPath(nodeMap, edges, originId, destId, new Set([edgeId]));
     const sig = alt?.edgeIds.join(',');
     if (alt && sig && !seen.has(sig)) {
@@ -32,6 +42,21 @@ function collectCandidatePaths(
       results.push(alt);
     }
   }
+}
+
+function collectCandidatePaths(
+  nodeMap: Map<string, RoadNode>,
+  edges: RoadEdge[],
+  hazards: HazardZone[],
+  originId: string,
+  destId: string,
+): RawPath[] {
+  const results: RawPath[] = [];
+  const seen = new Set<string>();
+  addAlternativePaths(nodeMap, edges, originId, destId, results, seen, 3);
+
+  const safeEdges = edges.filter((e) => !edgeIntersectsHazards(e, nodeMap, hazards));
+  addAlternativePaths(nodeMap, safeEdges, originId, destId, results, seen, 5);
   return results;
 }
 
@@ -63,7 +88,7 @@ export class RoutingAgent {
     if (cached) return cached;
 
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-    const evaluated = collectCandidatePaths(nodeMap, edges, originId, destId).map((raw) =>
+    const evaluated = collectCandidatePaths(nodeMap, edges, hazards, originId, destId).map((raw) =>
       evaluatePathSafety(raw, nodeMap, hazards),
     );
     const bestSafe =

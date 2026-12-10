@@ -88,6 +88,19 @@ export function dijkstraPath(
   return reconstructRawPath(originId, destId, prevNode, prevEdge);
 }
 
+export function edgeIntersectsHazards(
+  edge: RoadEdge,
+  nodeMap: Map<string, RoadNode>,
+  hazards: HazardZone[],
+): boolean {
+  const a = nodeMap.get(edge.from)?.coord;
+  const b = nodeMap.get(edge.to)?.coord;
+  if (!a || !b) return false;
+  return hazards.some(
+    (hz) => hz.active && pointToSegmentDistanceKm(hz.center, a, b) <= hz.radiusKm,
+  );
+}
+
 export function evaluatePathSafety(
   raw: RawPath,
   nodeMap: Map<string, RoadNode>,

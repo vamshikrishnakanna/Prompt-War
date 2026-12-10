@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+*.key
+*.pem
+*service-account*.json
+*credentials*.json
+.DS_Store
+npm-debug.log*

@@ -17,9 +17,16 @@ describe('GET /health', () => {
     expect(parsed.service).toBe('relief-swarm');
   });
 
-  it('returns safe 404 JSON without stack traces for unknown API routes', async () => {
+  it('returns safe 401/404 JSON without stack traces for unknown API routes', async () => {
     const app = createApp(loadEnv());
-    const response = await request(app).get('/api/does-not-exist');
+    const unauth = await request(app).get('/api/does-not-exist');
+    expect(unauth.status).toBe(401);
+
+    const sess = await request(app).post('/api/auth/session').send({});
+    const cookie = sess.headers['set-cookie'];
+    const response = await request(app)
+      .get('/api/does-not-exist')
+      .set('Cookie', Array.isArray(cookie) ? cookie : []);
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({

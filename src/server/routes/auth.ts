@@ -12,7 +12,6 @@ import type { AppEnv } from '../config/env.js';
 
 export function createAuthRouter(env: AppEnv): Router {
   const router = Router();
-  const isProd = env.NODE_ENV === 'production';
 
   router.post('/session', (req, res, next) => {
     try {
@@ -23,7 +22,7 @@ export function createAuthRouter(env: AppEnv): Router {
         { sessionId, sandboxId, role: input.role, label: input.label },
         env.SESSION_SECRET,
       );
-      setSessionCookie(res, token, isProd);
+      setSessionCookie(res, token, req.secure);
       const response = SessionResponseSchema.parse({
         sessionId,
         sandboxId,
@@ -52,8 +51,8 @@ export function createAuthRouter(env: AppEnv): Router {
     });
   });
 
-  router.post('/logout', (_req, res) => {
-    clearSessionCookie(res, isProd);
+  router.post('/logout', (req, res) => {
+    clearSessionCookie(res, req.secure);
     res.status(204).end();
   });
 

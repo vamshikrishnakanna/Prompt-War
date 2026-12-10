@@ -30,6 +30,7 @@ export function createAppWithContainer(
 
   app.use(
     helmet({
+      hsts: env.NODE_ENV === 'production',
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
@@ -40,6 +41,7 @@ export function createAppWithContainer(
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
+          upgradeInsecureRequests: env.NODE_ENV === 'production' ? [] : null,
         },
       },
     }),

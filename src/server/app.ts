@@ -31,6 +31,7 @@ export function createAppWithContainer(
   app.use(
     helmet({
       hsts: env.NODE_ENV === 'production',
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],

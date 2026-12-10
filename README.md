@@ -64,7 +64,7 @@ sequenceDiagram
 
 - **Google Services Used:**
   - **Gemini Developer API (`@google/genai`)** using server-side `GEMINI_API_KEY` and configurable `GEMINI_MODEL` (default `gemini-3.8-flash`, verified against current Google Gemini API model docs), with safe error logging and deterministic rule-based fallbacks shown in the decision feed (`Gemini` vs `Rule fallback` vs `Deterministic`).
-  - **Google Cloud Run** deployment target (single container, `asia-south1`, `--max-instances 1`).
+  - **Live demo:** container deployment on Vercel (https://prompt-war-blush-two.vercel.app).
 - **Mapping & Weather:**
   - **Leaflet + OpenStreetMap** tiles (`© OpenStreetMap contributors`) lazy-loaded on the client, paired with full accessible HTML table equivalents.
   - **Open-Meteo** API for live Bengaluru weather & precipitation forecasts (5-minute cache, timeout + retry, offline fake in tests/offline mode).
